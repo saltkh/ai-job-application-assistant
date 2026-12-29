@@ -187,3 +187,37 @@ class FollowupDraftOut(BaseModel):
     body_markdown: str
     document: TailoredDocumentOut
     metadata: Dict[str, Any] = Field(default_factory=dict)
+
+
+class JobUrlFetchRequest(BaseModel):
+    url: str = Field(..., min_length=8)
+
+
+class JobUrlFetchOut(BaseModel):
+    source_url: str
+    page_title: str
+    description_text: str
+    extracted_skills: List[str] = Field(default_factory=list)
+
+
+class CvUploadPreviewOut(BaseModel):
+    filename: str
+    cv_text: str
+    extracted_skills: List[str] = Field(default_factory=list)
+    character_count: int
+
+
+class ApplicationDetailOut(BaseModel):
+    application: ApplicationOut
+    candidate: CandidateOut
+    job: JobOut
+    gap_analysis: Optional[GapAnalysisOut] = None
+    documents: List[TailoredDocumentOut] = Field(default_factory=list)
+    interview_questions: List[InterviewQuestionOut] = Field(default_factory=list)
+    history: List[StatusHistoryOut] = Field(default_factory=list)
+
+
+class LlmUsageSummaryOut(BaseModel):
+    totals: Dict[str, Any]
+    by_operation: List[Dict[str, Any]]
+    recent: List[Dict[str, Any]]

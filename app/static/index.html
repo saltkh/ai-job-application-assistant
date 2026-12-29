@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Job Application Assistant</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --surface: #111827;
+      --surface-2: #1e293b;
+      --border: #293548;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+      --primary: #6366f1;
+      --primary-hover: #4f46e5;
+      --green: #10b981;
+      --green-bg: rgba(16, 185, 129, 0.14);
+      --amber: #f59e0b;
+      --amber-bg: rgba(245, 158, 11, 0.14);
+      --rose: #f43f5e;
+      --rose-bg: rgba(244, 63, 94, 0.14);
+      --indigo-bg: rgba(99, 102, 241, 0.16);
+      --radius: 12px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      background: rgba(11, 17, 32, 0.92);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #6366f1, #06b6d4);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 16px;
+      color: white;
+    }
+    .brand h1 { margin: 0; font-size: 18px; font-weight: 700; }
+    .brand p { margin: 0; font-size: 12px; color: var(--muted); }
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+    }
+    .badge.ok { color: var(--green); border-color: rgba(16, 185, 129, 0.35); background: var(--green-bg); }
+    .badge a { color: inherit; text-decoration: none; }
+    nav.tabs {
+      max-width: 1180px;
+      margin: 20px auto 0;
+      padding: 0 24px;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .tab-btn {
+      background: var(--surface);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 9px 16px;
+      border-radius: 10px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .tab-btn:hover { color: var(--text); border-color: #475569; }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    main {
+      max-width: 1180px;
+      margin: 18px auto 60px;
+      padding: 0 24px;
+    }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+    }
+    @media (max-width: 900px) {
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16px; font-weight: 700; }
+    .card h3 { margin: 14px 0 8px; font-size: 14px; font-weight: 600; color: #cbd5e1; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; flex: 1; min-width: 180px; }
+    label { font-size: 12px; font-weight: 600; color: var(--muted); }
+    input, select, textarea {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      width: 100%;
+    }
+    textarea { min-height: 150px; resize: vertical; }
+    input:focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: var(--primary);
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    .btn:hover { background: var(--primary-hover); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .btn-secondary:hover { background: #293548; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
+    .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .pill {
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .pill-green { background: var(--green-bg); color: var(--green); }
+    .pill-rose { background: var(--rose-bg); color: var(--rose); }
+    .pill-indigo { background: var(--indigo-bg); color: #a5b4fc; }
+    .pill-amber { background: var(--amber-bg); color: var(--amber); }
+    .score-banner {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 16px;
+      border-radius: 10px;
+      background: var(--surface-2);
+      margin-bottom: 14px;
+    }
+    .score-circle {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      font-size: 22px;
+      font-weight: 800;
+      flex-shrink: 0;
+      border: 3px solid var(--green);
+      color: var(--green);
+      background: var(--green-bg);
+    }
+    .score-circle.mid { border-color: var(--amber); color: var(--amber); background: var(--amber-bg); }
+    .score-circle.low { border-color: var(--rose); color: var(--rose); background: var(--rose-bg); }
+    .doc-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      white-space: pre-wrap;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 13px;
+      max-height: 460px;
+      overflow-y: auto;
+    }
+    .subtabs { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .subtab {
+      background: var(--surface-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .subtab.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .q-card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 10px;
+    }
+    .q-card ul { margin: 6px 0 0 18px; padding: 0; color: #cbd5e1; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      text-align: left;
+      padding: 10px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+    th { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 18px;
+    }
+    @media (max-width: 780px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .kpi {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+    }
+    .kpi .label { font-size: 12px; color: var(--muted); }
+    .kpi .value { font-size: 24px; font-weight: 800; margin-top: 4px; }
+    .upload-zone {
+      border: 2px dashed var(--border);
+      border-radius: 10px;
+      padding: 18px;
+      text-align: center;
+      background: rgba(30, 41, 59, 0.4);
+      margin-bottom: 14px;
+      cursor: pointer;
+    }
+    .upload-zone:hover { border-color: var(--primary); }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid var(--primary);
+      padding: 12px 16px;
+      border-radius: 10px;
+      font-size: 13px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+      z-index: 50;
+      display: none;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.65);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 40;
+      padding: 20px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      max-width: 680px;
+      width: 100%;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-logo">AI</div>
+      <div>
+        <h1>AI Job Application Assistant</h1>
+        <p>CV Gap Analysis · Tailored Docs (PDF/MD) · Interview Prep · PostgreSQL Tracker</p>
+      </div>
+    </div>
+    <div class="header-meta">
+      <span id="health-db" class="badge">DB: checking...</span>
+      <span id="health-llm" class="badge">LLM: checking...</span>
+      <span class="badge"><a href="/docs" target="_blank" rel="noreferrer">OpenAPI / Swagger ↗</a></span>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="analyze">1. Analyze Job & Generate Pack</button>
+    <button class="tab-btn" data-tab="cv">2. CV Profile (PDF / DOCX Upload)</button>
+    <button class="tab-btn" data-tab="tracker">3. Application Tracker</button>
+    <button class="tab-btn" data-tab="analytics">4. LLM Usage & Cost</button>
+  </nav>
+
+  <main>
+    <!-- TAB 1: ANALYZE JOB -->
+    <section id="tab-analyze" class="panel active">
+      <div class="card">
+        <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h2 style="margin: 0;">Ingest Job Posting</h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-load-sample">Load Sample Job</button>
+        </div>
+
+        <div class="row">
+          <div class="field" style="flex: 2;">
+            <label for="job-url">Job Posting URL (optional — auto-extracts description)</label>
+            <input id="job-url" type="url" placeholder="https://jobs.company.com/role" />
+          </div>
+          <div style="margin-bottom: 12px;">
+            <button type="button" class="btn btn-secondary" id="btn-fetch-url">Fetch from URL</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="select-candidate">Candidate Profile</label>
+            <select id="select-candidate"></select>
+          </div>
+          <div class="field">
+            <label for="job-company">Company *</label>
+            <input id="job-company" type="text" placeholder="e.g. NordicAI Labs" />
+          </div>
+          <div class="field">
+            <label for="job-title">Role Title *</label>
+            <input id="job-title" type="text" placeholder="e.g. AI Workflow & Backend Engineer" />
+          </div>
+        </div>
+
+        <div class="row">
+          <div class="field">
+            <label for="job-location">Location</label>
+            <input id="job-location" type="text" value="Remote" />
+          </div>
+          <div class="field">
+            <label for="job-mode">Work Mode</label>
+            <select id="job-mode">
+              <option value="remote">Remote</option>
+              <option value="hybrid">Hybrid</option>
+              <option value="onsite">Onsite</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="job-tone">Document Tone</label>
+            <select id="job-tone">
+              <option value="concise">Concise (Recommended)</option>
+              <option value="executive">Executive</option>
+              <option value="enthusiastic">Enthusiastic</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="job-qcount">Interview Questions</label>
+            <input id="job-qcount" type="number" min="3" max="12" value="6" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="job-desc">Job Description *</label>
+          <textarea id="job-desc" placeholder="Paste the full job description here or click Fetch from URL..."></textarea>
+        </div>
+
+        <div class="row" style="justify-content: flex-end;">
+          <button type="button" class="btn" id="btn-run-pipeline">Run Gap Analysis & Generate Pack</button>
+        </div>
+      </div>
+
+      <div id="results-container" style="display: none;">
+        <div class="card">
+          <div class="score-banner">
+            <div id="res-score" class="score-circle">0%</div>
+            <div>
+              <h2 id="res-header" style="margin-bottom: 4px;">Gap Analysis</h2>
+              <p id="res-summary" class="muted" style="margin: 0;"></p>
+              <div class="pills" id="res-meta-pills"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div>
+              <h3>Matched Skills</h3>
+              <div class="pills" id="res-matched"></div>
+              <h3>Transferable Strengths</h3>
+              <div class="pills" id="res-transferable"></div>
+            </div>
+            <div>
+              <h3>Missing Skills / Gaps</h3>
+              <div class="pills" id="res-missing"></div>
+              <h3>Actionable Recommendations</h3>
+              <ul id="res-recs" style="margin: 6px 0 0 18px; padding: 0; font-size: 13px; color: #cbd5e1;"></ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="subtabs">
+            <button type="button" class="subtab active" data-subtab="tailored_cv">Tailored CV</button>
+            <button type="button" class="subtab" data-subtab="cover_letter">Cover Letter</button>
+            <button type="button" class="subtab" data-subtab="interview">Interview Questions</button>
+          </div>
+
+          <div id="subpanel-doc">
+            <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+              <div class="pills" id="doc-highlights"></div>
+              <div class="row" style="gap: 8px;">
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-doc">Copy Text</button>
+                <a class="btn btn-secondary btn-sm" id="btn-download-md" href="#" download>Download .md</a>
+                <a class="btn btn-sm" id="btn-download-pdf" href="#" download>Download .pdf</a>
+              </div>
+            </div>
+            <div class="doc-box" id="doc-preview"></div>
+          </div>
+
+          <div id="subpanel-interview" style="display: none;">
+            <div id="interview-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: CV PROFILE -->
+    <section id="tab-cv" class="panel">
+      <div class="grid-2">
+        <div class="card">
+          <h2>Upload or Edit Your CV Profile</h2>
+          <div class="upload-zone" id="upload-zone">
+            <strong>Click to upload CV file (.pdf, .docx, .md, .txt)</strong>
+            <p class="muted" style="margin: 4px 0 0;">Automatically extracts text and technical skills</p>
+            <input id="cv-file-input" type="file" accept=".pdf,.docx,.md,.txt" style="display: none;" />
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="cand-name">Full Name *</label>
+              <input id="cand-name" type="text" placeholder="Your Name" />
+            </div>
+            <div class="field">
+              <label for="cand-email">Email *</label>
+              <input id="cand-email" type="email" placeholder="you@example.com" />
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field" style="flex: 2;">
+              <label for="cand-headline">Headline</label>
+              <input id="cand-headline" type="text" placeholder="e.g. AI Automation & Python Engineer" />
+            </div>
+            <div class="field">
+              <label for="cand-years">Years Experience</label>
+              <input id="cand-years" type="number" step="0.5" min="0" value="3" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="cand-cv">CV Text *</label>
+            <textarea id="cand-cv" style="min-height: 220px;" placeholder="Upload a file above or paste your full CV text here..."></textarea>
+          </div>
+
+          <div class="row" style="justify-content: flex-end;">
+            <button type="button" class="btn" id="btn-save-candidate">Save Candidate Profile</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h2>Saved Profiles</h2>
+          <p class="muted">Click any profile to load it into the editor or select it for analysis.</p>
+          <div id="candidates-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: APPLICATION TRACKER -->
+    <section id="tab-tracker" class="panel">
+      <div class="card">
+        <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h2 style="margin: 0;">Application Pipeline</h2>
+          <div class="row" style="gap: 8px;">
+            <select id="tracker-filter" style="width: auto;">
+              <option value="">All Statuses</option>
+              <option value="saved">Saved</option>
+              <option value="tailored">Tailored</option>
+              <option value="applied">Applied</option>
+              <option value="screening">Screening</option>
+              <option value="interview">Interview</option>
+              <option value="offer">Offer</option>
+              <option value="rejected">Rejected</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-tracker">Refresh</button>
+          </div>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Company & Role</th>
+                <th>Match</th>
+                <th>Status</th>
+                <th>Assets</th>
+                <th>Updated</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="tracker-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: LLM ANALYTICS -->
+    <section id="tab-analytics" class="panel">
+      <div class="kpi-grid">
+        <div class="kpi"><div class="label">Total AI Runs</div><div class="value" id="kpi-runs">0</div></div>
+        <div class="kpi"><div class="label">Total Tokens</div><div class="value" id="kpi-tokens">0</div></div>
+        <div class="kpi"><div class="label">Est. Cost (USD)</div><div class="value" id="kpi-cost">$0.00</div></div>
+        <div class="kpi"><div class="label">Avg Latency</div><div class="value" id="kpi-latency">0 ms</div></div>
+      </div>
+      <div class="card">
+        <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+          <h2 style="margin: 0;">Usage by Operation (PostgreSQL Telemetry)</h2>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh-analytics">Refresh</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Operation</th>
+              <th>Model</th>
+              <th>Runs</th>
+              <th>Tokens</th>
+              <th>Cost (USD)</th>
+              <th>Avg Latency</th>
+            </tr>
+          </thead>
+          <tbody id="analytics-tbody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- FOLLOW-UP MODAL -->
+  <div class="modal-backdrop" id="followup-modal">
+    <div class="modal">
+      <div class="row" style="justify-content: space-between; align-items: center; margin-bottom: 10px;">
+        <h2 id="followup-title" style="margin: 0;">Follow-up Email Draft</h2>
+        <button type="button" class="btn btn-secondary btn-sm" id="btn-close-modal">Close</button>
+      </div>
+      <p class="muted" id="followup-subject" style="margin-top: 0;"></p>
+      <div class="doc-box" id="followup-body"></div>
+      <div class="row" style="justify-content: flex-end; margin-top: 12px;">
+        <button type="button" class="btn btn-sm" id="btn-copy-followup">Copy Follow-up</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const state = {
+      candidates: [],
+      currentPack: null,
+      activeSubtab: "tailored_cv",
+    };
+
+    const STATUSES = ["saved", "tailored", "applied", "screening", "interview", "offer", "rejected", "withdrawn"];
+
+    function esc(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function showToast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.style.display = "block";
+      clearTimeout(window.__toastTimer);
+      window.__toastTimer = setTimeout(() => { el.style.display = "none"; }, 3200);
+    }
+
+    async function api(path, options = {}) {
+      const resp = await fetch(path, options);
+      if (!resp.ok) {
+        let detail = "Request failed";
+        try {
+          const err = await resp.json();
+          detail = err.detail || JSON.stringify(err);
+        } catch (_e) {
+          detail = await resp.text();
+        }
+        throw new Error(detail);
+      }
+      return resp.json();
+    }
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById("tab-" + btn.dataset.tab).classList.add("active");
+        if (btn.dataset.tab === "tracker") loadTracker();
+        if (btn.dataset.tab === "analytics") loadAnalytics();
+      });
+    });
+
+    document.querySelectorAll(".subtab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.activeSubtab = btn.dataset.subtab;
+        document.querySelectorAll(".subtab").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        renderSubpanel();
+      });
+    });
+
+    async function loadHealth() {
+      try {
+        const data = await api("/health");
+        const dbEl = document.getElementById("health-db");
+        dbEl.textContent = "DB: " + data.database;
+        dbEl.classList.add("ok");
+        const llmEl = document.getElementById("health-llm");
+        llmEl.textContent = "LLM: " + data.llm_model;
+        llmEl.classList.add("ok");
+      } catch (_e) {
+        document.getElementById("health-db").textContent = "DB: offline";
+      }
+    }
+
+    async function loadCandidates() {
+      state.candidates = await api("/api/candidates");
+      const sel = document.getElementById("select-candidate");
+      if (state.candidates.length === 0) {
+        sel.innerHTML = '<option value="">No profiles yet — create one in Tab 2</option>';
+      } else {
+        sel.innerHTML = state.candidates
+          .map((c) => `<option value="${esc(c.id)}">${esc(c.full_name)} (${esc(c.email)})</option>`)
+          .join("");
+      }
+
+      const listEl = document.getElementById("candidates-list");
+      if (state.candidates.length === 0) {
+        listEl.innerHTML = '<p class="muted">No candidate profiles saved yet.</p>';
+        return;
+      }
+      listEl.innerHTML = state.candidates.map((c) => `
+        <div class="q-card">
+          <div class="row" style="justify-content: space-between; align-items: center;">
+            <div>
+              <strong>${esc(c.full_name)}</strong> <span class="muted">· ${esc(c.email)}</span>
+              <div class="muted">${esc(c.headline || "Candidate")} (${esc(c.years_experience)} yrs)</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" data-edit-cand="${esc(c.id)}">Load</button>
+          </div>
+          <div class="pills">${(c.skills || []).slice(0, 10).map((s) => `<span class="pill pill-indigo">${esc(s)}</span>`).join("")}</div>
+        </div>
+      `).join("");
+
+      listEl.querySelectorAll("[data-edit-cand]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const found = state.candidates.find((c) => c.id === btn.dataset.editCand);
+          if (!found) return;
+          document.getElementById("cand-name").value = found.full_name;
+          document.getElementById("cand-email").value = found.email;
+          document.getElementById("cand-headline").value = found.headline || "";
+          document.getElementById("cand-years").value = found.years_experience || 0;
+          document.getElementById("cand-cv").value = found.cv_text || "";
+          showToast("Loaded profile into editor");
+        });
+      });
+    }
+
+    // CV Upload
+    const uploadZone = document.getElementById("upload-zone");
+    const cvFileInput = document.getElementById("cv-file-input");
+    uploadZone.addEventListener("click", () => cvFileInput.click());
+    cvFileInput.addEventListener("change", async () => {
+      const file = cvFileInput.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        showToast("Extracting CV text...");
+        const data = await api("/api/candidates/upload-cv", { method: "POST", body: fd });
+        document.getElementById("cand-cv").value = data.cv_text;
+        showToast(`Parsed ${data.filename} (${data.extracted_skills.length} skills detected)`);
+      } catch (err) {
+        showToast("Upload error: " + err.message);
+      } finally {
+        cvFileInput.value = "";
+      }
+    });
+
+    document.getElementById("btn-save-candidate").addEventListener("click", async () => {
+      const payload = {
+        full_name: document.getElementById("cand-name").value.trim(),
+        email: document.getElementById("cand-email").value.trim(),
+        headline: document.getElementById("cand-headline").value.trim(),
+        years_experience: Number(document.getElementById("cand-years").value || 0),
+        cv_text: document.getElementById("cand-cv").value.trim(),
+      };
+      if (!payload.full_name || !payload.email || payload.cv_text.length < 20) {
+        showToast("Please fill Full Name, Email, and CV Text (20+ chars).");
+        return;
+      }
+      try {
+        await api("/api/candidates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        await loadCandidates();
+        showToast("Candidate profile saved!");
+      } catch (err) {
+        showToast("Save error: " + err.message);
+      }
+    });
+
+    // Sample Job & URL Fetch
+    document.getElementById("btn-load-sample").addEventListener("click", () => {
+      document.getElementById("job-company").value = "NordicAI Labs";
+      document.getElementById("job-title").value = "AI Workflow & Backend Engineer";
+      document.getElementById("job-location").value = "Berlin / Remote (EU)";
+      document.getElementById("job-mode").value = "remote";
+      document.getElementById("job-desc").value =
+        "We are hiring an AI Workflow & Backend Engineer to build production LLM automations.\n\n" +
+        "Requirements:\n- Strong Python, FastAPI, PostgreSQL, and Docker experience.\n" +
+        "- Hands-on experience with n8n workflow orchestration and OpenAI/Anthropic LLM APIs.\n" +
+        "- Solid REST API design, Git, and CI/CD.\n\nNice to Have:\n- pgvector, RAG pipelines, Redis, and Kubernetes.";
+      showToast("Sample job loaded");
+    });
+
+    document.getElementById("btn-fetch-url").addEventListener("click", async () => {
+      const url = document.getElementById("job-url").value.trim();
+      if (!url) { showToast("Enter a job URL first."); return; }
+      const btn = document.getElementById("btn-fetch-url");
+      btn.disabled = true;
+      btn.textContent = "Fetching...";
+      try {
+        const data = await api("/api/jobs/fetch-url", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url }),
+        });
+        document.getElementById("job-desc").value = data.description_text;
+        if (data.page_title && !document.getElementById("job-title").value.trim()) {
+          document.getElementById("job-title").value = data.page_title.slice(0, 80);
+        }
+        showToast(`Fetched job text (${data.extracted_skills.length} skills found)`);
+      } catch (err) {
+        showToast("Fetch error: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Fetch from URL";
+      }
+    });
+
+    // Run Full AI Pipeline
+    document.getElementById("btn-run-pipeline").addEventListener("click", async () => {
+      const candidateId = document.getElementById("select-candidate").value;
+      const company = document.getElementById("job-company").value.trim();
+      const title = document.getElementById("job-title").value.trim();
+      const desc = document.getElementById("job-desc").value.trim();
+      if (!candidateId) { showToast("Create or select a Candidate Profile in Tab 2 first."); return; }
+      if (!company || !title || desc.length < 20) {
+        showToast("Fill Company, Role Title, and Job Description (20+ chars).");
+        return;
+      }
+
+      const btn = document.getElementById("btn-run-pipeline");
+      btn.disabled = true;
+      btn.textContent = "Analyzing & Generating...";
+      try {
+        const res = await api("/api/pipeline/intake", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            candidate_id: candidateId,
+            job: {
+              company,
+              title,
+              location: document.getElementById("job-location").value.trim() || "Remote",
+              work_mode: document.getElementById("job-mode").value,
+              source_url: document.getElementById("job-url").value.trim(),
+              description_text: desc,
+            },
+            generate_documents: true,
+            generate_interview_prep: true,
+            question_count: Number(document.getElementById("job-qcount").value || 6),
+            tone: document.getElementById("job-tone").value,
+          }),
+        });
+        state.currentPack = res;
+        renderResults(res);
+        showToast("Gap analysis, tailored docs, and interview questions ready!");
+      } catch (err) {
+        showToast("Pipeline error: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Run Gap Analysis & Generate Pack";
+      }
+    });
+
+    function renderResults(pack) {
+      document.getElementById("results-container").style.display = "block";
+      const gap = pack.gap_analysis;
+      const job = pack.job;
+      const app = pack.application;
+
+      const scoreEl = document.getElementById("res-score");
+      const score = gap ? gap.match_score : (app.match_score ?? 0);
+      scoreEl.textContent = score + "%";
+      scoreEl.className = "score-circle" + (score >= 75 ? "" : score >= 55 ? " mid" : " low");
+
+      document.getElementById("res-header").textContent = `${job.title} — ${job.company}`;
+      document.getElementById("res-summary").textContent = gap ? gap.summary : "No gap analysis yet.";
+      document.getElementById("res-meta-pills").innerHTML = [
+        `<span class="pill pill-indigo">Status: ${esc(app.status)}</span>`,
+        gap ? `<span class="pill pill-amber">Seniority: ${esc(gap.seniority_alignment)}</span>` : "",
+        gap ? `<span class="pill pill-green">Model: ${esc(gap.model_used)}</span>` : "",
+      ].join("");
+
+      const renderPills = (id, items, cls) => {
+        const el = document.getElementById(id);
+        el.innerHTML = (items && items.length)
+          ? items.map((s) => `<span class="pill ${cls}">${esc(s)}</span>`).join("")
+          : '<span class="muted">None</span>';
+      };
+      renderPills("res-matched", gap?.matched_skills, "pill-green");
+      renderPills("res-missing", gap?.missing_skills, "pill-rose");
+      renderPills("res-transferable", gap?.transferable_skills, "pill-indigo");
+
+      const recs = document.getElementById("res-recs");
+      recs.innerHTML = (gap?.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join("");
+
+      renderSubpanel();
+    }
+
+    function renderSubpanel() {
+      const pack = state.currentPack;
+      if (!pack) return;
+      const isInterview = state.activeSubtab === "interview";
+      document.getElementById("subpanel-doc").style.display = isInterview ? "none" : "block";
+      document.getElementById("subpanel-interview").style.display = isInterview ? "block" : "none";
+
+      if (isInterview) {
+        const list = document.getElementById("interview-list");
+        const qs = pack.interview_questions || [];
+        if (!qs.length) {
+          list.innerHTML = '<p class="muted">No interview questions generated yet.</p>';
+          return;
+        }
+        list.innerHTML = qs.map((q, idx) => `
+          <div class="q-card">
+            <div class="pills" style="margin-top: 0; margin-bottom: 6px;">
+              <span class="pill pill-indigo">${esc(q.category)}</span>
+              <span class="pill pill-amber">${esc(q.difficulty)}</span>
+            </div>
+            <strong>Q${idx + 1}. ${esc(q.question)}</strong>
+            <p class="muted" style="margin: 6px 0 4px;"><em>Why interviewers ask this:</em> ${esc(q.rationale)}</p>
+            <ul>${(q.suggested_talking_points || []).map((tp) => `<li>${esc(tp)}</li>`).join("")}</ul>
+          </div>
+        `).join("");
+        return;
+      }
+
+      const docs = (pack.documents || []).filter((d) => d.doc_type === state.activeSubtab);
+      const doc = docs[0];
+      if (!doc) {
+        document.getElementById("doc-preview").textContent = "Document not generated yet.";
+        document.getElementById("doc-highlights").innerHTML = "";
+        return;
+      }
+      document.getElementById("doc-preview").textContent = doc.content_markdown;
+      document.getElementById("doc-highlights").innerHTML = (doc.highlights || [])
+        .map((h) => `<span class="pill pill-indigo">${esc(h)}</span>`).join("");
+
+      const base = `/api/applications/${encodeURIComponent(pack.application.id)}/documents/${encodeURIComponent(doc.id)}/export`;
+      document.getElementById("btn-download-md").href = `${base}?format=md`;
+      document.getElementById("btn-download-pdf").href = `${base}?format=pdf`;
+    }
+
+    document.getElementById("btn-copy-doc").addEventListener("click", async () => {
+      const text = document.getElementById("doc-preview").textContent;
+      if (!text) return;
+      await navigator.clipboard.writeText(text);
+      showToast("Copied document to clipboard!");
+    });
+
+    // Tracker
+    async function loadTracker() {
+      const status = document.getElementById("tracker-filter").value;
+      const query = status ? `?status=${encodeURIComponent(status)}` : "";
+      const rows = await api("/api/applications" + query);
+      const tbody = document.getElementById("tracker-tbody");
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">No applications yet. Run your first analysis in Tab 1!</td></tr>';
+        return;
+      }
+      tbody.innerHTML = rows.map((r) => `
+        <tr>
+          <td>
+            <strong>${esc(r.company)}</strong><br/>
+            <span class="muted">${esc(r.job_title)} · ${esc(r.location)}</span>
+          </td>
+          <td><span class="pill ${r.match_score >= 75 ? "pill-green" : "pill-amber"}">${r.match_score ?? "-"}%</span></td>
+          <td>
+            <select data-status-app="${esc(r.application_id)}" style="width: auto; padding: 5px 8px; font-size: 12px;">
+              ${STATUSES.map((s) => `<option value="${s}" ${s === r.status ? "selected" : ""}>${s}</option>`).join("")}
+            </select>
+          </td>
+          <td class="muted">${r.document_count} docs · ${r.interview_question_count} Qs</td>
+          <td class="muted">${r.days_since_update}d ago</td>
+          <td>
+            <div class="row" style="gap: 6px;">
+              <button type="button" class="btn btn-secondary btn-sm" data-open-app="${esc(r.application_id)}">Open Pack</button>
+              <button type="button" class="btn btn-sm" data-followup-app="${esc(r.application_id)}">Follow-up</button>
+            </div>
+          </td>
+        </tr>
+      `).join("");
+
+      tbody.querySelectorAll("[data-status-app]").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            await api(`/api/applications/${sel.dataset.statusApp}/status`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ status: sel.value, note: "Updated via Web UI", changed_by: "web-ui" }),
+            });
+            showToast(`Status updated to "${sel.value}"`);
+          } catch (err) {
+            showToast("Update error: " + err.message);
+          }
+        });
+      });
+
+      tbody.querySelectorAll("[data-open-app]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const detail = await api(`/api/applications/${btn.dataset.openApp}/detail`);
+            state.currentPack = detail;
+            document.querySelector('[data-tab="analyze"]').click();
+            renderResults(detail);
+            showToast("Loaded application pack");
+          } catch (err) {
+            showToast("Error: " + err.message);
+          }
+        });
+      });
+
+      tbody.querySelectorAll("[data-followup-app]").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const draft = await api(`/api/applications/${btn.dataset.followupApp}/followup-draft`, { method: "POST" });
+            document.getElementById("followup-title").textContent = `Follow-up: ${draft.job_title} @ ${draft.company}`;
+            document.getElementById("followup-subject").textContent = `Subject: ${draft.subject}`;
+            document.getElementById("followup-body").textContent = draft.body_markdown;
+            document.getElementById("followup-modal").classList.add("open");
+          } catch (err) {
+            showToast("Follow-up error: " + err.message);
+          }
+        });
+      });
+    }
+
+    document.getElementById("tracker-filter").addEventListener("change", loadTracker);
+    document.getElementById("btn-refresh-tracker").addEventListener("click", loadTracker);
+    document.getElementById("btn-close-modal").addEventListener("click", () => {
+      document.getElementById("followup-modal").classList.remove("open");
+    });
+    document.getElementById("btn-copy-followup").addEventListener("click", async () => {
+      await navigator.clipboard.writeText(document.getElementById("followup-body").textContent);
+      showToast("Copied follow-up email!");
+    });
+
+    // Analytics
+    async function loadAnalytics() {
+      const data = await api("/api/analytics/llm-usage");
+      document.getElementById("kpi-runs").textContent = data.totals.total_runs;
+      document.getElementById("kpi-tokens").textContent = Number(data.totals.total_tokens || 0).toLocaleString();
+      document.getElementById("kpi-cost").textContent = "$" + Number(data.totals.total_cost_usd || 0).toFixed(4);
+      document.getElementById("kpi-latency").textContent = (data.totals.avg_latency_ms || 0) + " ms";
+
+      const tbody = document.getElementById("analytics-tbody");
+      if (!data.by_operation.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="muted">No AI runs logged yet. Run a job analysis in Tab 1.</td></tr>';
+        return;
+      }
+      tbody.innerHTML = data.by_operation.map((r) => `
+        <tr>
+          <td><strong>${esc(r.operation)}</strong></td>
+          <td class="muted">${esc(r.model_used)}</td>
+          <td>${r.run_count}</td>
+          <td>${Number(r.total_tokens).toLocaleString()}</td>
+          <td>$${Number(r.total_cost_usd).toFixed(5)}</td>
+          <td>${r.avg_latency_ms} ms</td>
+        </tr>
+      `).join("");
+    }
+    document.getElementById("btn-refresh-analytics").addEventListener("click", loadAnalytics);
+
+    // Boot
+    (async function init() {
+      await loadHealth();
+      await loadCandidates();
+    })();
+  </script>
+</body>
+</html>

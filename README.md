@@ -33,10 +33,12 @@ flowchart LR
 
 ## Core Features
 
+- **Built-in Web UI Dashboard (`/`):** Interactive browser interface to upload your CV, fetch/paste jobs, inspect match scores & skill gaps, copy or export tailored documents, practice interview Q&As, update application statuses, and view LLM usage analytics.
+- **PDF / DOCX / Markdown CV Upload & Job URL Fetcher:** Upload real CVs (`.pdf`, `.docx`, `.md`, `.txt`) for automatic text & skill extraction, and paste public job URLs (with SSRF protection) to auto-extract job descriptions.
 - **CV-to-Job Gap Analysis:** Scores role fit (`0–100`), identifies `matched_skills`, `missing_skills`, `transferable_skills`, `seniority_alignment`, and concrete preparation recommendations.
-- **Grounded Tailored Documents:** Generates versioned `tailored_cv` positioning summaries/bullets, `cover_letter` drafts, and `followup_email` messages strictly grounded in the candidate's real CV.
+- **Grounded Tailored Documents + PDF/Markdown Export:** Generates versioned `tailored_cv` positioning summaries/bullets, `cover_letter` drafts, and `followup_email` messages strictly grounded in the candidate's real CV — with one-click **`.pdf`** and **`.md`** downloads.
 - **Role-Specific Interview Prep:** Generates categorized interview questions (`technical`, `behavioral`, `gap_probing`, `role_specific`) with rationale and suggested talking points.
-- **PostgreSQL Application Tracker:** Tracks candidates, jobs, applications, versioned documents, and full `application_status_history` (`saved → tailored → applied → screening → interview → offer / rejected`), plus reporting views (`v_application_pipeline`, `v_followup_queue`).
+- **PostgreSQL Application Tracker & LLM Telemetry:** Tracks candidates, jobs, applications, versioned documents, `application_status_history`, and per-call token/latency/cost logs (`llm_usage_logs` + `v_llm_usage_summary`), plus `v_application_pipeline` and `v_followup_queue` views.
 - **n8n Workflow Orchestration:**
   - [`n8n/job_application_pipeline.json`](n8n/job_application_pipeline.json): Webhook intake → AI gap analysis & tailored pack → score-based routing (`>= 70%`) → notification & JSON response.
   - [`n8n/followup_reminder_agent.json`](n8n/followup_reminder_agent.json): Weekday cron → queries PostgreSQL follow-up queue → generates personalized follow-up email drafts → sends one daily digest.
@@ -57,8 +59,10 @@ Defined in [`db/init.sql`](db/init.sql) with seed data in [`db/seed.sql`](db/see
 | `tailored_documents` | Versioned markdown outputs (`tailored_cv`, `cover_letter`, `followup_email`) |
 | `interview_questions` | Categorized interview prep questions & talking points |
 | `application_status_history` | Immutable audit log of every status transition |
+| `llm_usage_logs` | Per-call LLM token usage, latency (`ms`), and estimated cost (`USD`) |
 | `v_application_pipeline` | Joined summary view for dashboards & reporting |
 | `v_followup_queue` | Applications due for follow-up (consumed by n8n) |
+| `v_llm_usage_summary` | Aggregated LLM usage & cost telemetry by operation |
 
 ---
 
@@ -76,6 +80,7 @@ Defined in [`db/init.sql`](db/init.sql) with seed data in [`db/seed.sql`](db/see
    ```
 
 3. **Access services:**
+   - **Web UI Dashboard:** http://localhost:8000
    - **FastAPI Swagger UI:** http://localhost:8000/docs
    - **Health Check:** http://localhost:8000/health
    - **n8n Editor:** http://localhost:5678 (import workflows from `./n8n/`)
@@ -112,15 +117,17 @@ See [`samples/sample_api_output.json`](samples/sample_api_output.json) for a ful
 
 | Method | Endpoint | Description |
 |---|---|---|
+| `GET` | `/` | Interactive Web UI dashboard |
 | `POST` | `/api/candidates` | Create or update a candidate CV profile |
-| `POST` | `/api/jobs` | Ingest a job description |
+| `POST` | `/api/candidates/upload-cv` | Upload `.pdf` / `.docx` / `.md` / `.txt` CV & extract text + skills |
+| `POST` | `/api/jobs/fetch-url` | Fetch & extract job description text from a public URL |
 | `POST` | `/api/pipeline/intake` | One-call intake: save job + gap analysis + tailored docs + interview Qs |
-| `POST` | `/api/applications/{id}/gap-analysis` | Run CV-to-job gap analysis |
-| `POST` | `/api/applications/{id}/documents` | Generate versioned tailored CV / cover letter / follow-up email |
-| `POST` | `/api/applications/{id}/interview-questions` | Generate categorized interview questions |
+| `GET` | `/api/applications/{id}/detail` | Fetch full application bundle (job, gap analysis, docs, Q&As, history) |
+| `GET` | `/api/applications/{id}/documents/{doc_id}/export` | Download tailored CV or cover letter as `.pdf` or `.md` |
 | `PATCH` | `/api/applications/{id}/status` | Update status & record audit trail |
 | `GET` | `/api/followups/due` | List applications due for follow-up |
 | `POST` | `/api/applications/{id}/followup-draft` | Draft a tailored follow-up email |
+| `GET` | `/api/analytics/llm-usage` | Token usage, latency, and estimated LLM cost summary |
 
 ---
 
@@ -141,10 +148,14 @@ ai-job-application-assistant/
 ├── app/
 │   ├── config.py           # Environment configuration (DB + LLM mode)
 │   ├── db.py               # PostgreSQL (psycopg3) & in-memory repositories
-│   ├── llm_client.py       # OpenAI-compatible structured JSON client + fallback
-│   ├── main.py             # FastAPI REST API
+│   ├── exporters.py        # Pure-Python multi-page PDF & Markdown exporter
+│   ├── llm_client.py       # OpenAI-compatible structured JSON client + telemetry + fallback
+│   ├── main.py             # FastAPI REST API + Web UI server
+│   ├── parsers.py          # PDF/DOCX/MD/TXT CV parser + SSRF-safe job URL fetcher
 │   ├── schemas.py          # Pydantic v2 request/response models
-│   └── services.py         # Gap analysis, document tailoring, interview prep & tracking
+│   ├── services.py         # Gap analysis, document tailoring, interview prep & tracking
+│   └── static/
+│       └── index.html      # Built-in interactive Web UI dashboard
 ├── db/
 │   ├── init.sql            # PostgreSQL tables, constraints, triggers, and views
 │   └── seed.sql            # Sample candidate, job, and application data

@@ -2,11 +2,19 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from app.config import Settings
+
+# Approximate USD per 1M tokens for lightweight telemetry estimation
+MODEL_PRICING_PER_1M: Dict[str, tuple] = {
+    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-4o": (2.50, 10.00),
+    "gpt-4.1-mini": (0.40, 1.60),
+}
 
 # Curated technical skill taxonomy used for deterministic local/demo extraction
 # and as a baseline cross-check against LLM output.
@@ -101,6 +109,7 @@ class LLMClient:
 
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
+        self.last_usage: Optional[Dict[str, Any]] = None
 
     @property
     def model_name(self) -> str:
@@ -108,13 +117,45 @@ class LLMClient:
             return self.settings.openai_model
         return "mock-heuristic-v1"
 
-    def _chat_json(self, system_prompt: str, user_prompt: str) -> Dict[str, Any]:
+    def _estimate_cost(self, model: str, prompt_tokens: int, completion_tokens: int) -> float:
+        in_rate, out_rate = MODEL_PRICING_PER_1M.get(model, (0.0, 0.0))
+        return round((prompt_tokens * in_rate + completion_tokens * out_rate) / 1_000_000.0, 6)
+
+    def _record_usage(
+        self,
+        *,
+        operation: str,
+        prompt_tokens: int,
+        completion_tokens: int,
+        latency_ms: int,
+    ) -> None:
+        model = self.model_name
+        total = prompt_tokens + completion_tokens
+        cost = (
+            self._estimate_cost(model, prompt_tokens, completion_tokens)
+            if self.settings.use_openai
+            else 0.0
+        )
+        self.last_usage = {
+            "operation": operation,
+            "model_used": model,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "total_tokens": total,
+            "estimated_cost_usd": cost,
+            "latency_ms": max(1, int(latency_ms)),
+        }
+
+    def _chat_json(
+        self, system_prompt: str, user_prompt: str, *, operation: str = "chat"
+    ) -> Dict[str, Any]:
         if not self.settings.openai_api_key:
             raise RuntimeError(
                 "OPENAI_API_KEY is required when LLM_MODE='openai'. "
                 "Set OPENAI_API_KEY or switch LLM_MODE=mock."
             )
 
+        t0 = time.monotonic()
         url = f"{self.settings.openai_base_url}/chat/completions"
         payload = {
             "model": self.settings.openai_model,
@@ -144,7 +185,17 @@ class LLMClient:
         except urllib.error.URLError as exc:
             raise RuntimeError(f"LLM API connection error: {exc.reason}") from exc
 
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
         parsed = json.loads(raw)
+        usage = parsed.get("usage") or {}
+        prompt_tokens = int(usage.get("prompt_tokens", 0))
+        completion_tokens = int(usage.get("completion_tokens", 0))
+        self._record_usage(
+            operation=operation,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=elapsed_ms,
+        )
         content = parsed["choices"][0]["message"]["content"]
         return json.loads(content)
 
@@ -175,11 +226,22 @@ class LLMClient:
                 f"NICE TO HAVE: {', '.join(job.get('nice_to_have_skills', []))}\n"
                 f"DESCRIPTION:\n{job['description_text']}"
             )
-            result = self._chat_json(system_prompt, user_prompt)
+            result = self._chat_json(system_prompt, user_prompt, operation="gap_analysis")
             result["match_score"] = max(0, min(100, int(result.get("match_score", 50))))
             return result
 
-        return self._mock_analyze_gap(candidate, job)
+        t0 = time.monotonic()
+        result = self._mock_analyze_gap(candidate, job)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        prompt_tokens = max(50, (len(candidate["cv_text"]) + len(job["description_text"])) // 4)
+        completion_tokens = max(40, len(json.dumps(result)) // 4)
+        self._record_usage(
+            operation="gap_analysis",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=elapsed_ms,
+        )
+        return result
 
     def _mock_analyze_gap(
         self,
@@ -299,9 +361,20 @@ class LLMClient:
                 f"JOB DESCRIPTION:\n{job['description_text']}\n\n"
                 f"GAP ANALYSIS:\n{json.dumps(gap_analysis, indent=2)}"
             )
-            return self._chat_json(system_prompt, user_prompt)
+            return self._chat_json(system_prompt, user_prompt, operation=f"doc:{doc_type}")
 
-        return self._mock_generate_document(doc_type, candidate, job, gap_analysis, tone)
+        t0 = time.monotonic()
+        result = self._mock_generate_document(doc_type, candidate, job, gap_analysis, tone)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        prompt_tokens = max(60, (len(candidate["cv_text"]) + len(job["description_text"])) // 4)
+        completion_tokens = max(50, len(result["content_markdown"]) // 4)
+        self._record_usage(
+            operation=f"doc:{doc_type}",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=elapsed_ms,
+        )
+        return result
 
     def _mock_generate_document(
         self,
@@ -425,10 +498,21 @@ class LLMClient:
                 f"JOB DESCRIPTION:\n{job['description_text']}\n\n"
                 f"GAP ANALYSIS:\n{json.dumps(gap_analysis, indent=2)}"
             )
-            result = self._chat_json(system_prompt, user_prompt)
+            result = self._chat_json(system_prompt, user_prompt, operation="interview_prep")
             return list(result.get("questions", []))[:question_count]
 
-        return self._mock_interview_questions(candidate, job, gap_analysis, question_count)
+        t0 = time.monotonic()
+        result = self._mock_interview_questions(candidate, job, gap_analysis, question_count)
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        prompt_tokens = max(60, (len(candidate["cv_text"]) + len(job["description_text"])) // 4)
+        completion_tokens = max(80, len(json.dumps(result)) // 4)
+        self._record_usage(
+            operation="interview_prep",
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            latency_ms=elapsed_ms,
+        )
+        return result
 
     def _mock_interview_questions(
         self,

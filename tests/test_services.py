@@ -1,13 +1,22 @@
 from __future__ import annotations
 
+import io
 import json
 import unittest
+import zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app.config import Settings
 from app.db import InMemoryRepository
+from app.exporters import markdown_to_pdf_bytes
 from app.llm_client import LLMClient, extract_skills_from_text
+from app.parsers import (
+    ParsingError,
+    extract_text_from_html,
+    extract_text_from_upload,
+    fetch_job_from_url,
+)
 from app.services import JobAssistantService, NotFoundError
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -179,10 +188,106 @@ class TestArtifactsValidity(unittest.TestCase):
             "CREATE TABLE IF NOT EXISTS tailored_documents",
             "CREATE TABLE IF NOT EXISTS interview_questions",
             "CREATE TABLE IF NOT EXISTS application_status_history",
+            "CREATE TABLE IF NOT EXISTS llm_usage_logs",
             "CREATE OR REPLACE VIEW v_application_pipeline",
             "CREATE OR REPLACE VIEW v_followup_queue",
+            "CREATE OR REPLACE VIEW v_llm_usage_summary",
         ):
             self.assertIn(expected, sql)
+
+    def test_web_ui_exists(self) -> None:
+        index_html = REPO_ROOT / "app" / "static" / "index.html"
+        self.assertTrue(index_html.exists())
+        text = index_html.read_text(encoding="utf-8")
+        self.assertIn("/api/pipeline/intake", text)
+        self.assertIn("/api/candidates/upload-cv", text)
+        self.assertIn("/api/jobs/fetch-url", text)
+        self.assertIn("/api/analytics/llm-usage", text)
+
+
+class TestParsersExportersAndTelemetry(unittest.TestCase):
+    def test_docx_cv_upload_extraction(self) -> None:
+        buf = io.BytesIO()
+        doc_xml = (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            "<w:body>"
+            "<w:p><w:r><w:t>Jane Doe - Python &amp; n8n Engineer</w:t></w:r></w:p>"
+            "<w:p><w:r><w:t>Built FastAPI and PostgreSQL pipelines with OpenAI API.</w:t></w:r></w:p>"
+            "</w:body></w:document>"
+        )
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("word/document.xml", doc_xml)
+
+        extracted = extract_text_from_upload("resume.docx", buf.getvalue())
+        self.assertIn("Jane Doe", extracted)
+        self.assertIn("PostgreSQL", extracted)
+        skills = extract_skills_from_text(extracted)
+        self.assertIn("FastAPI", skills)
+        self.assertIn("PostgreSQL", skills)
+
+    def test_html_extraction_and_ssrf_guard(self) -> None:
+        sample_html = (
+            "<html><head><title>AI Engineer - Acme</title>"
+            "<style>body{color:red}</style></head>"
+            "<body><script>alert(1)</script>"
+            "<h1>AI Engineer</h1><p>Build Python, FastAPI, PostgreSQL and n8n automations.</p>"
+            "</body></html>"
+        )
+        parsed = extract_text_from_html(sample_html)
+        self.assertEqual(parsed["title"], "AI Engineer - Acme")
+        self.assertIn("PostgreSQL", parsed["description_text"])
+        self.assertNotIn("alert(1)", parsed["description_text"])
+
+        with self.assertRaises(ParsingError):
+            fetch_job_from_url("http://127.0.0.1:8000/health")
+        with self.assertRaises(ParsingError):
+            fetch_job_from_url("file:///etc/passwd")
+
+    def test_markdown_to_pdf_bytes_produces_valid_multipage_pdf(self) -> None:
+        long_md = "# Tailored CV\n\n## Summary\nExperienced Python & PostgreSQL engineer.\n\n"
+        long_md += "\n".join(f"- Delivered automation project #{i} with FastAPI and n8n." for i in range(85))
+        pdf_bytes = markdown_to_pdf_bytes("Tailored CV — NordicAI Labs", long_md)
+        self.assertTrue(pdf_bytes.startswith(b"%PDF-1.4\n"))
+        self.assertIn(b"%%EOF", pdf_bytes)
+        self.assertIn(b"/Count 2", pdf_bytes)
+
+    def test_llm_usage_telemetry_logged_for_pipeline(self) -> None:
+        repo = InMemoryRepository()
+        service = JobAssistantService(repo, LLMClient(Settings(llm_mode="mock")))
+        cand = service.create_candidate(
+            {
+                "full_name": "Alex Rivera",
+                "email": "alex@example.com",
+                "headline": "Python Engineer",
+                "cv_text": "Python FastAPI PostgreSQL Docker n8n OpenAI API engineer with 4 years experience.",
+                "skills": [],
+                "years_experience": 4.0,
+            }
+        )
+        res = service.run_intake_pipeline(
+            candidate_id=cand["id"],
+            job_payload={
+                "company": "NordicAI",
+                "title": "Backend AI Engineer",
+                "location": "Remote",
+                "work_mode": "remote",
+                "salary_range": "",
+                "source_url": "",
+                "description_text": "Requires Python, FastAPI, PostgreSQL, Docker, n8n, and Kubernetes.",
+                "required_skills": [],
+                "nice_to_have_skills": [],
+            },
+        )
+        usage = service.get_llm_usage_summary()
+        # 1 gap_analysis + 2 docs (tailored_cv, cover_letter) + 1 interview_prep = 4 runs
+        self.assertEqual(usage["totals"]["total_runs"], 4)
+        self.assertGreater(usage["totals"]["total_tokens"], 0)
+
+        detail = service.get_application_detail(res["application"]["id"])
+        self.assertEqual(detail["job"]["company"], "NordicAI")
+        self.assertEqual(len(detail["documents"]), 2)
+        self.assertEqual(len(detail["interview_questions"]), 6)
 
 
 if __name__ == "__main__":

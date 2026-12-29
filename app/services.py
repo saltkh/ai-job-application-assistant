@@ -102,6 +102,10 @@ class JobAssistantService:
         self.get_application(application_id)
         return self.repo.list_status_history(application_id)
 
+    def _record_last_llm_usage(self, application_id: Optional[str]) -> None:
+        if self.llm.last_usage:
+            self.repo.log_llm_usage(application_id, self.llm.last_usage)
+
     # ------------------------------------------------------------------
     # 1. CV-to-Job Gap Analysis
     # ------------------------------------------------------------------
@@ -111,6 +115,7 @@ class JobAssistantService:
         job = self.get_job(app["job_id"])
 
         analysis = self.llm.analyze_gap(candidate, job)
+        self._record_last_llm_usage(application_id)
         saved = self.repo.save_gap_analysis(
             application_id,
             {
@@ -147,6 +152,7 @@ class JobAssistantService:
         created: List[Dict[str, Any]] = []
         for doc_type in doc_types:
             generated = self.llm.generate_document(doc_type, candidate, job, gap, tone=tone)
+            self._record_last_llm_usage(application_id)
             saved = self.repo.save_tailored_document(
                 application_id,
                 {
@@ -171,6 +177,13 @@ class JobAssistantService:
         self.get_application(application_id)
         return self.repo.list_tailored_documents(application_id)
 
+    def get_document(self, application_id: str, document_id: str) -> Dict[str, Any]:
+        self.get_application(application_id)
+        doc = self.repo.get_tailored_document(application_id, document_id)
+        if not doc:
+            raise NotFoundError(f"Document {document_id} not found for application {application_id}")
+        return doc
+
     # ------------------------------------------------------------------
     # 3. Role-Specific Interview Prep Questions
     # ------------------------------------------------------------------
@@ -188,6 +201,7 @@ class JobAssistantService:
         questions = self.llm.generate_interview_questions(
             candidate, job, gap, question_count=question_count
         )
+        self._record_last_llm_usage(application_id)
         normalized: List[Dict[str, Any]] = []
         valid_categories = {"technical", "behavioral", "gap_probing", "role_specific"}
         valid_difficulties = {"easy", "medium", "hard"}
@@ -257,6 +271,23 @@ class JobAssistantService:
 
     def list_due_followups(self) -> List[Dict[str, Any]]:
         return self.repo.list_due_followups()
+
+    def get_application_detail(self, application_id: str) -> Dict[str, Any]:
+        app = self.get_application(application_id)
+        candidate = self.get_candidate(app["candidate_id"])
+        job = self.get_job(app["job_id"])
+        return {
+            "application": app,
+            "candidate": candidate,
+            "job": job,
+            "gap_analysis": self.repo.get_latest_gap_analysis(application_id),
+            "documents": self.repo.list_tailored_documents(application_id),
+            "interview_questions": self.repo.list_interview_questions(application_id),
+            "history": self.repo.list_status_history(application_id),
+        }
+
+    def get_llm_usage_summary(self) -> Dict[str, Any]:
+        return self.repo.get_llm_usage_summary()
 
     def draft_followup_email(self, application_id: str) -> Dict[str, Any]:
         app = self.get_application(application_id)

@@ -198,3 +198,33 @@ WHERE status IN ('applied', 'screening', 'interview')
       OR (next_followup_at IS NULL AND updated_at <= NOW() - INTERVAL '7 days')
   )
 ORDER BY COALESCE(next_followup_at, updated_at) ASC;
+
+-- ---------------------------------------------------------------------------
+-- 8. LLM Usage, Latency & Cost Telemetry
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS llm_usage_logs (
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    application_id      UUID REFERENCES applications(id) ON DELETE SET NULL,
+    operation           TEXT NOT NULL,
+    model_used          TEXT NOT NULL,
+    prompt_tokens       INTEGER NOT NULL DEFAULT 0,
+    completion_tokens   INTEGER NOT NULL DEFAULT 0,
+    total_tokens        INTEGER NOT NULL DEFAULT 0,
+    estimated_cost_usd  NUMERIC(10, 6) NOT NULL DEFAULT 0,
+    latency_ms          INTEGER NOT NULL DEFAULT 0,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_llm_usage_created ON llm_usage_logs (created_at DESC);
+
+CREATE OR REPLACE VIEW v_llm_usage_summary AS
+SELECT
+    operation,
+    model_used,
+    COUNT(*)::INT AS run_count,
+    COALESCE(SUM(total_tokens), 0)::INT AS total_tokens,
+    COALESCE(SUM(estimated_cost_usd), 0)::NUMERIC(10, 6) AS total_cost_usd,
+    COALESCE(ROUND(AVG(latency_ms)), 0)::INT AS avg_latency_ms
+FROM llm_usage_logs
+GROUP BY operation, model_used
+ORDER BY run_count DESC;

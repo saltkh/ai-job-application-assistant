@@ -52,6 +52,9 @@ class Repository(Protocol):
 
     def save_tailored_document(self, application_id: str, data: Dict[str, Any]) -> Dict[str, Any]: ...
     def list_tailored_documents(self, application_id: str) -> List[Dict[str, Any]]: ...
+    def get_tailored_document(
+        self, application_id: str, document_id: str
+    ) -> Optional[Dict[str, Any]]: ...
 
     def replace_interview_questions(
         self, application_id: str, questions: List[Dict[str, Any]]
@@ -60,6 +63,11 @@ class Repository(Protocol):
 
     def list_pipeline(self, status: Optional[str] = None) -> List[Dict[str, Any]]: ...
     def list_due_followups(self) -> List[Dict[str, Any]]: ...
+
+    def log_llm_usage(
+        self, application_id: Optional[str], data: Dict[str, Any]
+    ) -> Dict[str, Any]: ...
+    def get_llm_usage_summary(self) -> Dict[str, Any]: ...
 
 
 class PostgresRepository:
@@ -358,6 +366,19 @@ class PostgresRepository:
             ).fetchall()
             return [_stringify_uuids(r) for r in rows]
 
+    def get_tailored_document(
+        self, application_id: str, document_id: str
+    ) -> Optional[Dict[str, Any]]:
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                """
+                SELECT * FROM tailored_documents
+                WHERE application_id = %s AND id = %s
+                """,
+                (application_id, document_id),
+            ).fetchone()
+            return _stringify_uuids(row) if row else None
+
     # ---------------- Interview Questions ----------------
     def replace_interview_questions(
         self, application_id: str, questions: List[Dict[str, Any]]
@@ -428,6 +449,70 @@ class PostgresRepository:
             rows = conn.execute("SELECT * FROM v_followup_queue").fetchall()
             return [_stringify_uuids(r) for r in rows]
 
+    # ---------------- LLM Telemetry ----------------
+    def log_llm_usage(
+        self, application_id: Optional[str], data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        with self.pool.connection() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO llm_usage_logs (
+                    application_id, operation, model_used, prompt_tokens,
+                    completion_tokens, total_tokens, estimated_cost_usd, latency_ms
+                )
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                RETURNING *;
+                """,
+                (
+                    application_id,
+                    data["operation"],
+                    data["model_used"],
+                    int(data.get("prompt_tokens", 0)),
+                    int(data.get("completion_tokens", 0)),
+                    int(data.get("total_tokens", 0)),
+                    float(data.get("estimated_cost_usd", 0.0)),
+                    int(data.get("latency_ms", 0)),
+                ),
+            ).fetchone()
+            conn.commit()
+            return _stringify_uuids(row)
+
+    def get_llm_usage_summary(self) -> Dict[str, Any]:
+        with self.pool.connection() as conn:
+            by_op = conn.execute("SELECT * FROM v_llm_usage_summary").fetchall()
+            totals = conn.execute(
+                """
+                SELECT
+                    COUNT(*)::INT AS total_runs,
+                    COALESCE(SUM(total_tokens), 0)::INT AS total_tokens,
+                    COALESCE(SUM(estimated_cost_usd), 0)::FLOAT AS total_cost_usd,
+                    COALESCE(ROUND(AVG(latency_ms)), 0)::INT AS avg_latency_ms
+                FROM llm_usage_logs
+                """
+            ).fetchone()
+            recent = conn.execute(
+                """
+                SELECT * FROM llm_usage_logs
+                ORDER BY created_at DESC
+                LIMIT 20
+                """
+            ).fetchall()
+            return {
+                "totals": dict(totals) if totals else {
+                    "total_runs": 0,
+                    "total_tokens": 0,
+                    "total_cost_usd": 0.0,
+                    "avg_latency_ms": 0,
+                },
+                "by_operation": [
+                    {**dict(r), "total_cost_usd": float(r["total_cost_usd"])} for r in by_op
+                ],
+                "recent": [
+                    {**_stringify_uuids(r), "estimated_cost_usd": float(r["estimated_cost_usd"])}
+                    for r in recent
+                ],
+            }
+
 
 class InMemoryRepository:
     """In-memory repository used for unit tests and zero-DB local previews."""
@@ -440,6 +525,7 @@ class InMemoryRepository:
         self.tailored_documents: Dict[str, List[Dict[str, Any]]] = {}
         self.interview_questions: Dict[str, List[Dict[str, Any]]] = {}
         self.status_history: Dict[str, List[Dict[str, Any]]] = {}
+        self.llm_usage_logs: List[Dict[str, Any]] = []
 
     def close(self) -> None:
         return None
@@ -613,6 +699,14 @@ class InMemoryRepository:
     def list_tailored_documents(self, application_id: str) -> List[Dict[str, Any]]:
         return [dict(d) for d in self.tailored_documents.get(application_id, [])]
 
+    def get_tailored_document(
+        self, application_id: str, document_id: str
+    ) -> Optional[Dict[str, Any]]:
+        for doc in self.tailored_documents.get(application_id, []):
+            if doc["id"] == document_id:
+                return dict(doc)
+        return None
+
     def replace_interview_questions(
         self, application_id: str, questions: List[Dict[str, Any]]
     ) -> List[Dict[str, Any]]:
@@ -678,3 +772,56 @@ class InMemoryRepository:
             ):
                 due.append(row)
         return due
+
+    def log_llm_usage(
+        self, application_id: Optional[str], data: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        row = {
+            "id": str(uuid.uuid4()),
+            "application_id": application_id,
+            "operation": data["operation"],
+            "model_used": data["model_used"],
+            "prompt_tokens": int(data.get("prompt_tokens", 0)),
+            "completion_tokens": int(data.get("completion_tokens", 0)),
+            "total_tokens": int(data.get("total_tokens", 0)),
+            "estimated_cost_usd": float(data.get("estimated_cost_usd", 0.0)),
+            "latency_ms": int(data.get("latency_ms", 0)),
+            "created_at": _utcnow(),
+        }
+        self.llm_usage_logs.insert(0, row)
+        return dict(row)
+
+    def get_llm_usage_summary(self) -> Dict[str, Any]:
+        logs = self.llm_usage_logs
+        total_runs = len(logs)
+        total_tokens = sum(r["total_tokens"] for r in logs)
+        total_cost = round(sum(r["estimated_cost_usd"] for r in logs), 6)
+        avg_latency = int(round(sum(r["latency_ms"] for r in logs) / total_runs)) if total_runs else 0
+
+        grouped: Dict[tuple, List[Dict[str, Any]]] = {}
+        for row in logs:
+            grouped.setdefault((row["operation"], row["model_used"]), []).append(row)
+
+        by_operation = [
+            {
+                "operation": op,
+                "model_used": model,
+                "run_count": len(items),
+                "total_tokens": sum(i["total_tokens"] for i in items),
+                "total_cost_usd": round(sum(i["estimated_cost_usd"] for i in items), 6),
+                "avg_latency_ms": int(round(sum(i["latency_ms"] for i in items) / len(items))),
+            }
+            for (op, model), items in grouped.items()
+        ]
+        by_operation.sort(key=lambda r: r["run_count"], reverse=True)
+
+        return {
+            "totals": {
+                "total_runs": total_runs,
+                "total_tokens": total_tokens,
+                "total_cost_usd": total_cost,
+                "avg_latency_ms": avg_latency,
+            },
+            "by_operation": by_operation,
+            "recent": [dict(r) for r in logs[:20]],
+        }

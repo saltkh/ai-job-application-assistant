@@ -1,25 +1,35 @@
 from __future__ import annotations
 
+import re
 from contextlib import asynccontextmanager
-from typing import List, Optional
+from pathlib import Path
+from typing import List, Literal, Optional
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, Response
 
 from app.config import load_settings
 from app.db import InMemoryRepository, PostgresRepository, Repository
-from app.llm_client import LLMClient
+from app.exporters import markdown_to_pdf_bytes
+from app.llm_client import LLMClient, extract_skills_from_text
+from app.parsers import ParsingError, extract_text_from_upload, fetch_job_from_url
 from app.schemas import (
     ApplicationCreate,
+    ApplicationDetailOut,
     ApplicationOut,
     ApplicationStatusUpdate,
     CandidateCreate,
     CandidateOut,
+    CvUploadPreviewOut,
     FollowupDraftOut,
     GapAnalysisOut,
     InterviewPrepRequest,
     InterviewQuestionOut,
     JobCreate,
     JobOut,
+    JobUrlFetchOut,
+    JobUrlFetchRequest,
+    LlmUsageSummaryOut,
     PipelineIntakeRequest,
     PipelineIntakeResponse,
     PipelineSummaryRow,
@@ -30,6 +40,7 @@ from app.schemas import (
 from app.services import JobAssistantService, NotFoundError
 
 settings = load_settings()
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def _build_repository() -> Repository:
@@ -54,15 +65,28 @@ app = FastAPI(
     description=(
         "Automates CV-to-job gap analysis, tailored application documents, "
         "role-specific interview prep, and PostgreSQL application tracking "
-        "with n8n workflow orchestration."
+        "with n8n workflow orchestration and a built-in Web UI."
     ),
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
 )
 
 
 def _handle_not_found(exc: NotFoundError) -> HTTPException:
     return HTTPException(status_code=404, detail=str(exc))
+
+
+def _safe_filename(value: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9_-]+", "-", value).strip("-").lower()
+    return slug[:64] or "document"
+
+
+@app.get("/", include_in_schema=False)
+def serve_web_ui():
+    index_path = STATIC_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Web UI not found")
+    return FileResponse(index_path)
 
 
 @app.get("/health", tags=["System"])
@@ -79,6 +103,23 @@ def health_check():
 @app.post("/api/candidates", response_model=CandidateOut, status_code=201, tags=["Candidates"])
 def create_candidate(payload: CandidateCreate):
     return service.create_candidate(payload.model_dump())
+
+
+@app.post("/api/candidates/upload-cv", response_model=CvUploadPreviewOut, tags=["Candidates"])
+async def upload_cv_file(file: UploadFile = File(...)):
+    content = await file.read()
+    if len(content) > 5 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="File exceeds 5 MB limit.")
+    try:
+        cv_text = extract_text_from_upload(file.filename or "cv.txt", content)
+    except ParsingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        "filename": file.filename or "cv.txt",
+        "cv_text": cv_text,
+        "extracted_skills": extract_skills_from_text(cv_text),
+        "character_count": len(cv_text),
+    }
 
 
 @app.get("/api/candidates", response_model=List[CandidateOut], tags=["Candidates"])
@@ -98,6 +139,18 @@ def get_candidate(candidate_id: str):
 @app.post("/api/jobs", response_model=JobOut, status_code=201, tags=["Jobs"])
 def create_job(payload: JobCreate):
     return service.create_job(payload.model_dump())
+
+
+@app.post("/api/jobs/fetch-url", response_model=JobUrlFetchOut, tags=["Jobs"])
+def fetch_job_url(payload: JobUrlFetchRequest):
+    try:
+        fetched = fetch_job_from_url(payload.url)
+    except ParsingError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {
+        **fetched,
+        "extracted_skills": extract_skills_from_text(fetched["description_text"]),
+    }
 
 
 @app.get("/api/jobs", response_model=List[JobOut], tags=["Jobs"])
@@ -131,6 +184,18 @@ def list_applications(status: Optional[str] = Query(default=None)):
 def get_application(application_id: str):
     try:
         return service.get_application(application_id)
+    except NotFoundError as exc:
+        raise _handle_not_found(exc) from exc
+
+
+@app.get(
+    "/api/applications/{application_id}/detail",
+    response_model=ApplicationDetailOut,
+    tags=["Applications"],
+)
+def get_application_detail(application_id: str):
+    try:
+        return service.get_application_detail(application_id)
     except NotFoundError as exc:
         raise _handle_not_found(exc) from exc
 
@@ -204,6 +269,41 @@ def list_tailored_documents(application_id: str):
         raise _handle_not_found(exc) from exc
 
 
+@app.get(
+    "/api/applications/{application_id}/documents/{document_id}/export",
+    tags=["AI Assistant"],
+)
+def export_tailored_document(
+    application_id: str,
+    document_id: str,
+    format: Literal["pdf", "md"] = Query(default="pdf"),
+):
+    try:
+        detail = service.get_application_detail(application_id)
+        doc = service.get_document(application_id, document_id)
+    except NotFoundError as exc:
+        raise _handle_not_found(exc) from exc
+
+    job = detail["job"]
+    candidate = detail["candidate"]
+    base_name = _safe_filename(f"{candidate['full_name']}-{job['company']}-{doc['doc_type']}-v{doc['version']}")
+
+    if format == "md":
+        return Response(
+            content=doc["content_markdown"].encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{base_name}.md"'},
+        )
+
+    pdf_title = f"{doc['doc_type'].replace('_', ' ').title()} — {job['title']} @ {job['company']}"
+    pdf_bytes = markdown_to_pdf_bytes(pdf_title, doc["content_markdown"])
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{base_name}.pdf"'},
+    )
+
+
 @app.post(
     "/api/applications/{application_id}/interview-questions",
     response_model=List[InterviewQuestionOut],
@@ -230,7 +330,7 @@ def list_interview_questions(application_id: str):
         raise _handle_not_found(exc) from exc
 
 
-# ---------------- n8n Orchestration Endpoints ----------------
+# ---------------- n8n Orchestration & Telemetry ----------------
 @app.post(
     "/api/pipeline/intake",
     response_model=PipelineIntakeResponse,
@@ -270,3 +370,8 @@ def draft_followup_email(application_id: str):
         return service.draft_followup_email(application_id)
     except NotFoundError as exc:
         raise _handle_not_found(exc) from exc
+
+
+@app.get("/api/analytics/llm-usage", response_model=LlmUsageSummaryOut, tags=["Analytics"])
+def get_llm_usage():
+    return service.get_llm_usage_summary()
