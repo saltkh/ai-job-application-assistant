@@ -1,0 +1,184 @@
+{
+  "name": "AI Job Application Assistant — Daily Follow-up Reminder Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Automated Follow-up Reminder Agent\nRuns every weekday at 09:00 UTC.\n\n1. Queries PostgreSQL view `v_followup_queue` via FastAPI `/api/followups/due`\n2. Short-circuits if no applications are due\n3. Drafts a personalized follow-up email for each due application via LLM\n4. Sends one consolidated digest email to the candidate",
+        "height": 220,
+        "width": 360
+      },
+      "id": "note-followup",
+      "name": "Sticky Note — Follow-up Agent",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "cron-daily",
+      "name": "Weekday 09:00 Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [220, 320]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ ($env.JOB_ASSISTANT_API_URL || 'http://api:8000') + '/api/followups/due' }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "id": "http-due-followups",
+      "name": "Fetch Due Follow-ups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all().map((i) => i.json).filter((row) => row && row.application_id);\nreturn [{ json: { count: items.length, applications: items } }];"
+      },
+      "id": "code-count",
+      "name": "Count Due Applications",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-has-due",
+              "leftValue": "={{ $json.count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-has-due",
+      "name": "Any Follow-ups Due?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 320]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "applications",
+        "options": {}
+      },
+      "id": "split-apps",
+      "name": "Split Due Applications",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [1180, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.JOB_ASSISTANT_API_URL || 'http://api:8000') + '/api/applications/' + $json.application_id + '/followup-draft' }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "http-draft-followup",
+      "name": "Draft Follow-up Email (LLM)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, 260]
+    },
+    {
+      "parameters": {
+        "jsCode": "const drafts = $input.all().map((item) => item.json);\nconst sections = drafts.map((d, idx) => [\n  `<h3>${idx + 1}. ${d.job_title} — ${d.company}</h3>`,\n  `<p><strong>Suggested Subject:</strong> ${d.subject}</p>`,\n  `<pre style=\"white-space:pre-wrap;font-family:sans-serif;background:#f6f8fa;padding:12px;border-radius:6px;\">${d.body_markdown}</pre>`\n].join('\\n'));\n\nreturn [\n  {\n    json: {\n      to_email: drafts[0]?.candidate_email || $env.NOTIFICATION_EMAIL || 'candidate@example.com',\n      subject: `Job Search Follow-up Digest (${drafts.length} due today)`,\n      html: `<h2>Applications Due for Follow-up</h2><p>Here are your AI-drafted follow-up messages:</p>${sections.join('<hr/>')}`\n    }\n  }\n];"
+      },
+      "id": "code-digest",
+      "name": "Build Follow-up Digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1660, 260]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFICATION_EMAIL || 'assistant@example.com' }}",
+        "toEmail": "={{ $json.to_email }}",
+        "subject": "={{ $json.subject }}",
+        "html": "={{ $json.html }}"
+      },
+      "id": "email-digest",
+      "name": "Send Daily Follow-up Digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1900, 260],
+      "continueOnFail": true
+    }
+  ],
+  "connections": {
+    "Weekday 09:00 Trigger": {
+      "main": [
+        [{ "node": "Fetch Due Follow-ups", "type": "main", "index": 0 }]
+      ]
+    },
+    "Fetch Due Follow-ups": {
+      "main": [
+        [{ "node": "Count Due Applications", "type": "main", "index": 0 }]
+      ]
+    },
+    "Count Due Applications": {
+      "main": [
+        [{ "node": "Any Follow-ups Due?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Any Follow-ups Due?": {
+      "main": [
+        [{ "node": "Split Due Applications", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Split Due Applications": {
+      "main": [
+        [{ "node": "Draft Follow-up Email (LLM)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Draft Follow-up Email (LLM)": {
+      "main": [
+        [{ "node": "Build Follow-up Digest", "type": "main", "index": 0 }]
+      ]
+    },
+    "Build Follow-up Digest": {
+      "main": [
+        [{ "node": "Send Daily Follow-up Digest", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    { "name": "job-assistant" },
+    { "name": "follow-ups" }
+  ]
+}

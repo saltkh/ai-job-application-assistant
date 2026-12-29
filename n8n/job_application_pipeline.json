@@ -1,0 +1,190 @@
+{
+  "name": "AI Job Application Assistant — Intake & Tailoring Pipeline",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Job Application Intake Pipeline\nTriggered via Webhook whenever you submit a new job posting (browser bookmarklet, form, or cURL).\n\n1. Normalizes job payload\n2. Calls Python FastAPI `/api/pipeline/intake` (PostgreSQL + LLM)\n3. Routes by `match_score >= 70`\n4. Sends summary email & responds to caller",
+        "height": 220,
+        "width": 360
+      },
+      "id": "note-overview",
+      "name": "Sticky Note — Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [160, 40]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "job-intake",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-intake",
+      "name": "Job Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 320],
+      "webhookId": "job-application-intake"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\n\nif (!body.candidate_id || !body.company || !body.title || !body.description_text) {\n  throw new Error('Missing required fields: candidate_id, company, title, description_text');\n}\n\nreturn [\n  {\n    json: {\n      candidate_id: String(body.candidate_id).trim(),\n      job: {\n        external_id: body.external_id || null,\n        company: String(body.company).trim(),\n        title: String(body.title).trim(),\n        location: body.location || 'Remote',\n        work_mode: body.work_mode || 'remote',\n        salary_range: body.salary_range || '',\n        source_url: body.source_url || '',\n        description_text: String(body.description_text).trim(),\n        required_skills: Array.isArray(body.required_skills) ? body.required_skills : [],\n        nice_to_have_skills: Array.isArray(body.nice_to_have_skills) ? body.nice_to_have_skills : []\n      },\n      generate_documents: body.generate_documents !== false,\n      generate_interview_prep: body.generate_interview_prep !== false,\n      question_count: Number(body.question_count || 6),\n      tone: body.tone || 'concise'\n    }\n  }\n];"
+      },
+      "id": "code-normalize",
+      "name": "Normalize Job Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ ($env.JOB_ASSISTANT_API_URL || 'http://api:8000') + '/api/pipeline/intake' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "http-run-pipeline",
+      "name": "Run Python AI Pipeline",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [700, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-score",
+              "leftValue": "={{ $json.gap_analysis.match_score }}",
+              "rightValue": 70,
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "if-strong-fit",
+      "name": "Strong Match (>= 70%)?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 320]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst gap = data.gap_analysis;\nconst job = data.job;\nconst questions = (data.interview_questions || []).slice(0, 3);\n\nconst subject = `[Strong Fit ${gap.match_score}%] ${job.title} @ ${job.company} — Tailored Pack Ready`;\nconst html = [\n  `<h2>${job.title} — ${job.company}</h2>`,\n  `<p><strong>Match Score:</strong> ${gap.match_score}% | <strong>Seniority:</strong> ${gap.seniority_alignment}</p>`,\n  `<p>${gap.summary}</p>`,\n  `<h3>Matched Skills</h3><p>${(gap.matched_skills || []).join(', ') || 'None'}</p>`,\n  `<h3>Gaps to Prepare For</h3><p>${(gap.missing_skills || []).join(', ') || 'None'}</p>`,\n  `<h3>Top Interview Questions to Practice</h3>`,\n  `<ul>${questions.map((q) => `<li><strong>[${q.category}]</strong> ${q.question}</li>`).join('')}</ul>`,\n  `<p>Application ID: <code>${data.application.id}</code> (Status: <strong>${data.application.status}</strong>)</p>`\n].join('\\n');\n\nreturn [{ json: { ...data, email_subject: subject, email_html: html, priority: 'high' } }];"
+      },
+      "id": "code-format-high",
+      "name": "Format Strong-Fit Pack Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nconst gap = data.gap_analysis;\nconst job = data.job;\n\nconst subject = `[Review Gaps ${gap.match_score}%] ${job.title} @ ${job.company}`;\nconst html = [\n  `<h2>${job.title} — ${job.company}</h2>`,\n  `<p><strong>Match Score:</strong> ${gap.match_score}% (Below 70% auto-priority threshold)</p>`,\n  `<p>${gap.summary}</p>`,\n  `<h3>Missing Skills / Gaps</h3><p>${(gap.missing_skills || []).join(', ') || 'None'}</p>`,\n  `<h3>Recommendations</h3><ul>${(gap.recommendations || []).map((r) => `<li>${r}</li>`).join('')}</ul>`,\n  `<p>Application ID: <code>${data.application.id}</code></p>`\n].join('\\n');\n\nreturn [{ json: { ...data, email_subject: subject, email_html: html, priority: 'review' } }];"
+      },
+      "id": "code-format-low",
+      "name": "Format Gap-Review Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 440]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.NOTIFICATION_EMAIL || 'assistant@example.com' }}",
+        "toEmail": "={{ $env.NOTIFICATION_EMAIL || 'candidate@example.com' }}",
+        "subject": "={{ $json.email_subject }}",
+        "html": "={{ $json.email_html }}"
+      },
+      "id": "email-notify",
+      "name": "Send Application Pack Email",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [1460, 320],
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'completed', priority: $json.priority, application_id: $json.application.id, match_score: $json.gap_analysis.match_score, documents_created: ($json.documents || []).length, interview_questions_created: ($json.interview_questions || []).length }) }}",
+        "options": {}
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Webhook",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1700, 320]
+    }
+  ],
+  "connections": {
+    "Job Intake Webhook": {
+      "main": [
+        [{ "node": "Normalize Job Payload", "type": "main", "index": 0 }]
+      ]
+    },
+    "Normalize Job Payload": {
+      "main": [
+        [{ "node": "Run Python AI Pipeline", "type": "main", "index": 0 }]
+      ]
+    },
+    "Run Python AI Pipeline": {
+      "main": [
+        [{ "node": "Strong Match (>= 70%)?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Strong Match (>= 70%)?": {
+      "main": [
+        [{ "node": "Format Strong-Fit Pack Email", "type": "main", "index": 0 }],
+        [{ "node": "Format Gap-Review Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Strong-Fit Pack Email": {
+      "main": [
+        [{ "node": "Send Application Pack Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Format Gap-Review Email": {
+      "main": [
+        [{ "node": "Send Application Pack Email", "type": "main", "index": 0 }]
+      ]
+    },
+    "Send Application Pack Email": {
+      "main": [
+        [{ "node": "Respond to Webhook", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "tags": [
+    { "name": "job-assistant" },
+    { "name": "llm" }
+  ]
+}

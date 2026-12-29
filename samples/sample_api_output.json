@@ -1,0 +1,83 @@
+{
+  "job": {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "company": "NordicAI Labs",
+    "title": "AI Workflow & Backend Engineer",
+    "location": "Berlin / Remote (EU)",
+    "work_mode": "remote"
+  },
+  "application": {
+    "id": "33333333-3333-3333-3333-333333333333",
+    "status": "tailored",
+    "match_score": 78
+  },
+  "gap_analysis": {
+    "match_score": 78,
+    "summary": "Alex Rivera matches 8 of 12 identified skills for AI Workflow & Backend Engineer at NordicAI Labs (78% fit). Core strengths include Python, FastAPI, PostgreSQL, n8n; primary gaps to prepare for are pgvector, RAG, Redis, Kubernetes.",
+    "matched_skills": [
+      "Python",
+      "FastAPI",
+      "PostgreSQL",
+      "Docker",
+      "n8n",
+      "OpenAI API",
+      "LLM",
+      "REST APIs"
+    ],
+    "missing_skills": [
+      "pgvector",
+      "RAG",
+      "Redis",
+      "Kubernetes"
+    ],
+    "transferable_skills": [
+      "SQL",
+      "Prompt Engineering",
+      "GitHub Actions",
+      "Pytest"
+    ],
+    "seniority_alignment": "aligned",
+    "recommendations": [
+      "Lead your CV summary with concrete metrics showcasing Python, FastAPI, PostgreSQL, Docker.",
+      "Address gaps in pgvector, RAG, Redis by linking adjacent PostgreSQL/Python projects or building a focused mini-demo before interviews.",
+      "Mirror key terminology from the AI Workflow & Backend Engineer role description while keeping all claims strictly truthful."
+    ]
+  },
+  "documents_generated": [
+    {
+      "doc_type": "tailored_cv",
+      "version": 1,
+      "highlights": [
+        "Aligned headline & summary directly to AI Workflow & Backend Engineer",
+        "Elevated matched skills: Python, FastAPI, PostgreSQL, Docker, n8n",
+        "Kept all experience strictly grounded in original CV"
+      ]
+    },
+    {
+      "doc_type": "cover_letter",
+      "version": 1,
+      "highlights": [
+        "Tone: concise",
+        "Highlighted top matched stack: Python, FastAPI, PostgreSQL, Docker, n8n",
+        "Addressed NordicAI Labs role requirements directly"
+      ]
+    }
+  ],
+  "interview_questions_sample": [
+    {
+      "category": "technical",
+      "difficulty": "medium",
+      "question": "Walk us through how you architected a production workflow using Python and FastAPI. What bottlenecks did you hit and how did you solve them?"
+    },
+    {
+      "category": "gap_probing",
+      "difficulty": "hard",
+      "question": "This role touches pgvector, which isn't highlighted on your CV yet. How would you approach designing a solution involving pgvector in your first 30 days?"
+    },
+    {
+      "category": "role_specific",
+      "difficulty": "medium",
+      "question": "How do you prevent LLM hallucinations and enforce structured, reliable outputs inside automated workflows for a role like AI Workflow & Backend Engineer?"
+    }
+  ]
+}
