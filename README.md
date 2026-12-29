@@ -4,6 +4,20 @@ An end-to-end AI automation system that combines **Python (FastAPI)**, **Postgre
 
 ---
 
+## Web UI Preview
+
+| 1. Analyze Job & Generate Pack | 2. CV Profile (PDF / DOCX Upload) |
+|---|---|
+| ![Analyze Job & Generate Pack](docs/screenshots/01-analyze-job.png) | ![CV Profile Upload](docs/screenshots/02-cv-profile.png) |
+
+| 3. Application Pipeline Tracker | 4. LLM Usage, Tokens & Cost Telemetry |
+|---|---|
+| ![Application Tracker](docs/screenshots/03-application-tracker.png) | ![LLM Usage & Cost](docs/screenshots/04-llm-analytics.png) |
+
+> **Try it locally in 1 command (no Docker needed):** `python3 run_local.py` → open **http://127.0.0.1:8000**
+
+---
+
 ## Why This Project Exists
 Applying strategically to technical roles requires repeating four high-friction steps for every posting:
 1. Checking which required skills match your CV and where the real gaps are.
@@ -66,7 +80,16 @@ Defined in [`db/init.sql`](db/init.sql) with seed data in [`db/seed.sql`](db/see
 
 ---
 
-## Quick Start (Docker Compose)
+## Quick Start
+
+### Option A: Zero-Dependency Local Preview (No Docker Required)
+Try the full interactive Web UI immediately using only built-in Python 3:
+```bash
+python3 run_local.py
+```
+Then open **http://127.0.0.1:8000** in your browser (pre-seeded with a sample CV and job analysis; set `OPENAI_API_KEY=...` in your environment to use live OpenAI models).
+
+### Option B: Full Stack (Docker Compose — PostgreSQL + FastAPI + n8n)
 
 1. **Configure environment variables:**
    ```bash
@@ -159,6 +182,8 @@ ai-job-application-assistant/
 ├── db/
 │   ├── init.sql            # PostgreSQL tables, constraints, triggers, and views
 │   └── seed.sql            # Sample candidate, job, and application data
+├── docs/
+│   └── screenshots/        # Web UI screenshots embedded in README
 ├── n8n/
 │   ├── job_application_pipeline.json
 │   └── followup_reminder_agent.json
@@ -168,6 +193,7 @@ ai-job-application-assistant/
 │   └── sample_api_output.json
 ├── tests/
 │   └── test_services.py
+├── run_local.py            # Zero-dependency local preview server (stdlib Python)
 ├── Dockerfile
 ├── docker-compose.yml
 └── requirements.txt
